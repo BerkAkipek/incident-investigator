@@ -1,0 +1,50 @@
+# Secrets and local environment
+.env
+.env.local
+.env.*.local
+.envrc
+
+# Private keys, certificates, and secret material
+*.pem
+*.key
+*.crt
+*.csr
+*.p12
+*.pfx
+*.der
+*.asc
+*.kdbx
+secrets/
+
+# Go build and test artifacts
+bin/
+dist/
+build/
+coverage.out
+coverage.html
+*.coverprofile
+*.test
+*.prof
+*.out
+
+# Local databases and logs
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.log
+logs/
+tmp/
+
+# Dependency and tool caches
+.cache/
+.tmp/
+
+# Editors and OS noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
