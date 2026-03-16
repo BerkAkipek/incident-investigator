@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 )
 
@@ -56,6 +57,60 @@ func TestNewPostgresPoolFromEnvRequiresDatabaseURL(t *testing.T) {
 	}
 	if err.Error() != "DATABASE_URL is not set" {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestApplyPoolConfigPreservesParsedDefaultsForZeroValues(t *testing.T) {
+	t.Parallel()
+
+	config, err := pgxpool.ParseConfig("postgres://example.com/db?pool_max_conns=7&pool_min_conns=3&pool_max_conn_lifetime=2h&pool_max_conn_idle_time=10m")
+	if err != nil {
+		t.Fatalf("ParseConfig() error = %v", err)
+	}
+
+	applyPoolConfig(config, PostgresConfig{DatabaseURL: "postgres://example.com/db"})
+
+	if config.MaxConns != 7 {
+		t.Fatalf("MaxConns = %d, want %d", config.MaxConns, 7)
+	}
+	if config.MinConns != 3 {
+		t.Fatalf("MinConns = %d, want %d", config.MinConns, 3)
+	}
+	if config.MaxConnLifetime != 2*time.Hour {
+		t.Fatalf("MaxConnLifetime = %s, want %s", config.MaxConnLifetime, 2*time.Hour)
+	}
+	if config.MaxConnIdleTime != 10*time.Minute {
+		t.Fatalf("MaxConnIdleTime = %s, want %s", config.MaxConnIdleTime, 10*time.Minute)
+	}
+}
+
+func TestApplyPoolConfigOverridesExplicitValues(t *testing.T) {
+	t.Parallel()
+
+	config, err := pgxpool.ParseConfig("postgres://example.com/db?pool_max_conns=7&pool_min_conns=3&pool_max_conn_lifetime=2h&pool_max_conn_idle_time=10m")
+	if err != nil {
+		t.Fatalf("ParseConfig() error = %v", err)
+	}
+
+	applyPoolConfig(config, PostgresConfig{
+		DatabaseURL:     "postgres://example.com/db",
+		MaxConns:        12,
+		MinConns:        4,
+		MaxConnLifetime: 90 * time.Minute,
+		MaxConnIdleTime: 20 * time.Minute,
+	})
+
+	if config.MaxConns != 12 {
+		t.Fatalf("MaxConns = %d, want %d", config.MaxConns, 12)
+	}
+	if config.MinConns != 4 {
+		t.Fatalf("MinConns = %d, want %d", config.MinConns, 4)
+	}
+	if config.MaxConnLifetime != 90*time.Minute {
+		t.Fatalf("MaxConnLifetime = %s, want %s", config.MaxConnLifetime, 90*time.Minute)
+	}
+	if config.MaxConnIdleTime != 20*time.Minute {
+		t.Fatalf("MaxConnIdleTime = %s, want %s", config.MaxConnIdleTime, 20*time.Minute)
 	}
 }
 

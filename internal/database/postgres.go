@@ -58,10 +58,7 @@ func NewPostgresPoolWithConfig(cfg PostgresConfig) (*pgxpool.Pool, error) {
 		return nil, fmt.Errorf("parse database config: %w", err)
 	}
 
-	config.MaxConns = cfg.MaxConns
-	config.MinConns = cfg.MinConns
-	config.MaxConnLifetime = cfg.MaxConnLifetime
-	config.MaxConnIdleTime = cfg.MaxConnIdleTime
+	applyPoolConfig(config, cfg)
 
 	pool, err := pgxpool.NewWithConfig(ctx, config)
 	if err != nil {
@@ -74,6 +71,21 @@ func NewPostgresPoolWithConfig(cfg PostgresConfig) (*pgxpool.Pool, error) {
 	}
 
 	return pool, nil
+}
+
+func applyPoolConfig(config *pgxpool.Config, cfg PostgresConfig) {
+	if cfg.MaxConns > 0 {
+		config.MaxConns = cfg.MaxConns
+	}
+	if cfg.MinConns > 0 {
+		config.MinConns = cfg.MinConns
+	}
+	if cfg.MaxConnLifetime > 0 {
+		config.MaxConnLifetime = cfg.MaxConnLifetime
+	}
+	if cfg.MaxConnIdleTime > 0 {
+		config.MaxConnIdleTime = cfg.MaxConnIdleTime
+	}
 }
 
 func NewPostgresPoolFromEnv() (*pgxpool.Pool, error) {

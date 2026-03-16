@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -126,32 +127,9 @@ func (r *PostgresRepository) GetByID(ctx context.Context, id string) (Event, err
 }
 
 func (r *PostgresRepository) List(ctx context.Context, filter EventFilter) ([]Event, error) {
-	query := `
-		SELECT
-			id,
-			timestamp,
-			source,
-			service,
-			environment,
-			severity,
-			type,
-			message,
-			correlation_id,
-			deployment_id,
-			parent_event_id,
-			metadata,
-			created_at
-		FROM events
-		ORDER BY timestamp DESC
-		LIMIT $1 OFFSET $2
-	`
+	query, args := buildListQuery(filter)
 
-	limit := filter.Limit
-	if limit <= 0 {
-		limit = 100
-	}
-
-	rows, err := r.db.Query(ctx, query, limit, filter.Offset)
+	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list events: %w", err)
 	}
@@ -198,4 +176,78 @@ func (r *PostgresRepository) List(ctx context.Context, filter EventFilter) ([]Ev
 	}
 
 	return result, nil
+}
+
+func buildListQuery(filter EventFilter) (string, []interface{}) {
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 100
+	}
+
+	var query strings.Builder
+	query.WriteString(`
+		SELECT
+			id,
+			timestamp,
+			source,
+			service,
+			environment,
+			severity,
+			type,
+			message,
+			correlation_id,
+			deployment_id,
+			parent_event_id,
+			metadata,
+			created_at
+		FROM events
+	`)
+
+	args := make([]interface{}, 0, 10)
+	conditions := make([]string, 0, 8)
+
+	appendCondition := func(condition string, value interface{}) {
+		args = append(args, value)
+		conditions = append(conditions, fmt.Sprintf(condition, len(args)))
+	}
+
+	if filter.Service != nil {
+		appendCondition("service = $%d", *filter.Service)
+	}
+	if filter.Environment != nil {
+		appendCondition("environment = $%d", *filter.Environment)
+	}
+	if filter.Severity != nil {
+		appendCondition("severity = $%d", *filter.Severity)
+	}
+	if filter.Type != nil {
+		appendCondition("type = $%d", *filter.Type)
+	}
+	if filter.CorrelationID != nil {
+		appendCondition("correlation_id = $%d", *filter.CorrelationID)
+	}
+	if filter.DeploymentID != nil {
+		appendCondition("deployment_id = $%d", *filter.DeploymentID)
+	}
+	if filter.From != nil {
+		appendCondition("timestamp >= $%d", *filter.From)
+	}
+	if filter.To != nil {
+		appendCondition("timestamp <= $%d", *filter.To)
+	}
+
+	if len(conditions) > 0 {
+		query.WriteString("WHERE ")
+		query.WriteString(strings.Join(conditions, " AND "))
+		query.WriteString("\n")
+	}
+
+	args = append(args, limit)
+	limitPlaceholder := len(args)
+	args = append(args, filter.Offset)
+	offsetPlaceholder := len(args)
+
+	query.WriteString(fmt.Sprintf("ORDER BY timestamp DESC, id DESC\nLIMIT $%d OFFSET $%d\n", limitPlaceholder, offsetPlaceholder))
+
+	return query.String(), args
 }

@@ -16,12 +16,15 @@ type EventType string
 
 const (
 	EventTypeAppLog     EventType = "app_log"
+	EventTypeAlert      EventType = "alert"
+	EventTypeMetric     EventType = "metric"
 	EventTypeDeployment EventType = "deployment"
+	EventTypeBuild      EventType = "build"
 	EventTypeTest       EventType = "test"
 	EventTypeInfra      EventType = "infra"
-	EventTypeAlert      EventType = "alert"
 	EventTypePodRestart EventType = "pod_restart"
-	EventTypeBuild      EventType = "build"
+	EventTypeAnomaly    EventType = "anomaly"
+	EventTypeChange     EventType = "change"
 	EventTypeUnknown    EventType = "unknown"
 )
 
@@ -42,12 +45,81 @@ type Event struct {
 }
 
 type EventFilter struct {
-	Service     *string
-	Environment *string
-	Severity    *Severity
-	Type        *EventType
-	From        *time.Time
-	To          *time.Time
-	Limit       int
-	Offset      int
+	Service       *string
+	Environment   *string
+	Severity      *Severity
+	Type          *EventType
+	CorrelationID *string
+	DeploymentID  *string
+	From          *time.Time
+	To            *time.Time
+	Limit         int
+	Offset        int
+}
+
+const (
+	EnvironmentDevelopment = "development"
+	EnvironmentStaging     = "staging"
+	EnvironmentProduction  = "production"
+)
+
+func ValidSeverity(value Severity) bool {
+	switch value {
+	case SeverityDebug, SeverityInfo, SeverityWarn, SeverityError, SeverityFatal:
+		return true
+	default:
+		return false
+	}
+}
+
+func ValidEventType(value EventType) bool {
+	switch value {
+	case EventTypeAppLog, EventTypeAlert, EventTypeMetric, EventTypeDeployment, EventTypeBuild, EventTypeTest, EventTypeInfra, EventTypePodRestart, EventTypeAnomaly, EventTypeChange, EventTypeUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+func AllowedSeverities() []Severity {
+	return []Severity{
+		SeverityDebug,
+		SeverityInfo,
+		SeverityWarn,
+		SeverityError,
+		SeverityFatal,
+	}
+}
+
+func AllowedEventTypes() []EventType {
+	return []EventType{
+		EventTypeAppLog,
+		EventTypeAlert,
+		EventTypeMetric,
+		EventTypeDeployment,
+		EventTypeBuild,
+		EventTypeTest,
+		EventTypeInfra,
+		EventTypePodRestart,
+		EventTypeAnomaly,
+		EventTypeChange,
+		EventTypeUnknown,
+	}
+}
+
+func ValidEnvironment(value string) bool {
+	switch value {
+	case EnvironmentDevelopment, EnvironmentStaging, EnvironmentProduction:
+		return true
+	default:
+		return false
+	}
+}
+
+func AllowedEnvironments() []string {
+	return []string{
+		EnvironmentDevelopment,
+		EnvironmentStaging,
+		EnvironmentProduction,
+	}
 }

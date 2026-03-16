@@ -7,9 +7,11 @@ The target product is an agent that correlates deployment, test, and runtime evi
 Today, the repository is at the data-ingestion foundation stage:
 
 - A PostgreSQL-backed `events` table exists for storing normalized incident evidence.
-- The codebase defines an event model for deployments, tests, app logs, infrastructure signals, alerts, pod restarts, and builds.
-- A Postgres repository supports event creation, lookup by ID, and event listing.
-- The API entrypoint currently validates database connectivity and starts the service process, but it does not expose investigation endpoints yet.
+- A PostgreSQL-backed `investigations` table exists for storing incident investigation scope and lifecycle state.
+- The codebase defines locked vocabularies for event severities, event types, and investigation triggers.
+- Postgres repositories support event and investigation creation, lookup by ID, listing, and investigation updates.
+- The API entrypoint starts an HTTP server that exposes event and investigation endpoints.
+- The adviser layer can call Gemini when `GEMINI_API_KEY` is configured.
 
 ## Current Architecture
 
@@ -26,9 +28,62 @@ Today, the repository is at the data-ingestion foundation stage:
 - [internal/database/postgres.go](/home/berk/may-softworks/incident-investigator/internal/database/postgres.go): connection pool configuration and initialization.
 - [internal/events/model.go](/home/berk/may-softworks/incident-investigator/internal/events/model.go): normalized event types, severities, and query filter structure.
 - [internal/events/repository.go](/home/berk/may-softworks/incident-investigator/internal/events/repository.go): Postgres persistence for events.
+- [internal/investigations/model.go](/home/berk/may-softworks/incident-investigator/internal/investigations/model.go): investigation domain model, statuses, and trigger vocabulary.
+- [internal/investigations/repository.go](/home/berk/may-softworks/incident-investigator/internal/investigations/repository.go): Postgres persistence for investigations.
+- [internal/http/router.go](/home/berk/may-softworks/incident-investigator/internal/http/router.go): HTTP API routes, request validation, and JSON response contracts.
 - [migrations/001_create_events_table.sql](/home/berk/may-softworks/incident-investigator/migrations/001_create_events_table.sql): schema for the `events` table and indexes.
+- [migrations/002_create_investigations_table.sql](/home/berk/may-softworks/incident-investigator/migrations/002_create_investigations_table.sql): schema for the `investigations` table and indexes.
 - [compose.yaml](/home/berk/may-softworks/incident-investigator/compose.yaml): local PostgreSQL service.
 - [Makefile](/home/berk/may-softworks/incident-investigator/Makefile): local development, migration, and test commands.
+
+## Locked Vocabulary
+
+The following vocabularies are treated as canonical for the current product direction and should be kept consistent across:
+
+- Go enums and validation
+- SQL check constraints
+- API request validation
+- documentation and ingestion normalization
+
+### Event Severity
+
+- `debug`
+- `info`
+- `warn`
+- `error`
+- `fatal`
+
+Severity is one-dimensional and represents operational intensity only.
+
+### Event Type
+
+- `app_log`
+- `alert`
+- `metric`
+- `deployment`
+- `build`
+- `test`
+- `infra`
+- `pod_restart`
+- `anomaly`
+- `change`
+- `unknown`
+
+Event type represents the category of evidence, not the impact level.
+
+### Investigation Trigger
+
+- `anomaly`
+- `alert`
+- `deployment`
+- `test`
+- `metric`
+- `manual`
+- `change`
+- `infra`
+- `unknown`
+
+Investigation trigger describes what opened the investigation, not every signal found inside it.
 
 ## Event Model
 
@@ -39,7 +94,7 @@ Each stored event captures the common fields needed to reconstruct an incident t
 - `service`: affected service or component
 - `environment`: target environment such as development or production
 - `severity`: `debug`, `info`, `warn`, `error`, `fatal`
-- `type`: `app_log`, `deployment`, `test`, `infra`, `alert`, `pod_restart`, `build`, `unknown`
+- `type`: `app_log`, `alert`, `metric`, `deployment`, `build`, `test`, `infra`, `pod_restart`, `anomaly`, `change`, `unknown`
 - `message`: human-readable evidence summary
 - `correlation_id`: optional UUID for cross-system linkage
 - `deployment_id`: optional deployment identifier
@@ -48,26 +103,58 @@ Each stored event captures the common fields needed to reconstruct an incident t
 
 This schema is a good base for incident analysis because it lets future agent logic correlate CI/CD, deploy, alerting, and runtime evidence using a single timeline-oriented record format.
 
+## Investigation Model
+
+Each investigation captures the first-class case that scopes and organizes relevant proof:
+
+- `title`: human-readable incident label
+- `status`: investigation lifecycle state
+- `trigger`: what opened the investigation
+- `service`: affected service or component
+- `environment`: target environment
+- `started_at`: when impact is believed to begin
+- `ended_at`: optional end of impact
+- `time_window_from`: lower bound for scoped event retrieval
+- `time_window_to`: upper bound for scoped event retrieval
+- `trigger_event_id`: optional anchor event
+- `correlation_id`: optional cross-system grouping key
+- `deployment_id`: optional deploy linkage
+- `severity`: optional investigation-level severity summary
+- `summary`: optional analyst or system summary
+- `primary_signal`: optional short label for the strongest observed signal
+- `resolution_reason`: optional closure reason
+
+Investigations do not duplicate raw proof. Instead, they define scope over the `events` table.
+
 ## What Exists vs. What Is Planned
 
 ### Implemented
 
 - Postgres connection management with defaults for pool sizing and timeouts
-- SQL migration for the core `events` table
+- SQL migrations for the core `events` and `investigations` tables
 - Repository methods:
-  - `Create`
-  - `GetByID`
-  - `List`
+  - events: `Create`, `GetByID`, `List`
+  - investigations: `Create`, `GetByID`, `List`, `Update`
+- HTTP API endpoints:
+  - `POST /events`
+  - `GET /events`
+  - `GET /events/{id}`
+  - `POST /investigations`
+  - `GET /investigations`
+  - `GET /investigations/{id}`
+  - `PATCH /investigations/{id}`
+  - `GET /investigations/{id}/events`
 - Unit tests for database configuration
-- Smoke tests for live Postgres connectivity and repository behavior
+- Unit tests for event and investigation query building and HTTP handlers
+- Smoke tests for live Postgres connectivity, repositories, and HTTP flows
 - Local developer workflow through `make`
 
 ### Not Implemented Yet
 
-- HTTP routes and handlers
-- Event ingestion API
-- Incident objects or investigation sessions
+- Application service layer above repositories
 - Correlation engine across deployment, test, and runtime evidence
+- Timeline builder for investigation context
+- Deterministic investigation summary generation
 - Root-cause ranking or timeline generation
 - LLM integration
 - Authentication, authorization, and multi-tenant concerns
@@ -85,6 +172,10 @@ Create a `.env` file with at least:
 
 ```env
 DATABASE_URL=postgres://postgres:postgres@localhost:5432/incident_investigator?sslmode=disable
+GEMINI_API_KEY=your-gemini-api-key
+# Optional:
+# GEMINI_MODEL=gemini-2.5-flash
+# GEMINI_BASE_URL=https://generativelanguage.googleapis.com
 ```
 
 ### Common Commands
@@ -105,7 +196,24 @@ Starts PostgreSQL and applies migrations without launching the API.
 make run
 ```
 
-Runs the Go API locally. At the moment this only verifies database connectivity and logs startup messages.
+Runs the Go API locally on `:8080` by default.
+
+When `GEMINI_API_KEY` is set, the API also enables:
+
+```bash
+POST /investigations/{id}/advice
+```
+
+Request body:
+
+```json
+{
+  "user_message": "What should I inspect first?",
+  "recent_messages": []
+}
+```
+
+The route builds the investigation analysis context, sends the adviser prompt to Gemini, validates the model output, and falls back to deterministic adviser logic if Gemini fails or returns invalid JSON.
 
 ```bash
 make test
@@ -117,7 +225,13 @@ Runs the Go test suite.
 make test-db
 ```
 
-Starts PostgreSQL, applies migrations, and runs live database smoke tests.
+Starts PostgreSQL, applies all migrations, and runs live database and HTTP smoke tests.
+
+```bash
+make test-ai-smoke
+```
+
+Starts PostgreSQL, applies all migrations, and runs the live Gemini-backed advice smoke test. This requires `GEMINI_API_KEY` in `.env`. The test is opt-in and only runs when `GEMINI_SMOKE_TEST=1`.
 
 ## Database Schema Notes
 
@@ -132,15 +246,28 @@ The `events` table includes indexes for the access patterns an incident investig
 - parent-child event traversal
 - JSONB metadata search through a GIN index
 
-At the moment, the repository `List` method only applies `LIMIT` and `OFFSET`. The richer filter fields already exist in the Go model but are not yet translated into SQL conditions.
+The `investigations` table includes indexes for:
+
+- service/environment case lookup
+- status-oriented case browsing
+- trigger event lookup
+- correlation and deployment lookup
+- time-window-oriented analysis
+
+The repository layer already translates filter objects into SQL conditions for both events and investigations.
 
 ## Testing
 
 The current test surface includes:
 
 - fast unit tests for Postgres config behavior
+- fast unit tests for event query building
+- fast unit tests for investigation query building
+- fast unit tests for HTTP handlers and validation
 - opt-in smoke tests for live Postgres connectivity
 - opt-in smoke tests for event repository create/read/list flows
+- opt-in smoke tests for investigation repository create/read/list/update flows
+- opt-in smoke tests for end-to-end HTTP API flows
 
 Verified in the current repository state:
 
@@ -152,13 +279,12 @@ go test ./...
 
 To move this project from storage foundation to a real incident-investigation agent, the next concrete steps are:
 
-1. Add HTTP endpoints to ingest and query normalized events.
-2. Implement SQL filtering in `EventFilter` for service, environment, severity, type, and time windows.
-3. Introduce an `incident` or `investigation` domain model that groups relevant events.
-4. Build timeline correlation logic around `deployment_id`, `correlation_id`, and temporal proximity.
-5. Add analysis modules that generate probable root-cause hypotheses from the evidence graph.
-6. Integrate an LLM only after the evidence pipeline and deterministic correlation layer are reliable.
+1. Add an application service layer above repositories for investigation orchestration.
+2. Build timeline correlation logic around `deployment_id`, `correlation_id`, and temporal proximity.
+3. Generate deterministic investigation summaries and signals before any LLM usage.
+4. Add analysis modules that generate probable root-cause hypotheses from the evidence graph.
+5. Integrate an LLM only after the evidence pipeline and deterministic correlation layer are reliable.
 
 ## Status Summary
 
-This repository is currently the persistence layer and local runtime scaffold for an incident investigation system. It already models the right kinds of evidence for deployment and runtime analysis, but it is not yet an AI agent and does not yet perform root-cause investigation automatically.
+This repository is currently the persistence layer plus API surface for an incident investigation system. It can ingest and query normalized evidence, create and manage investigation records, and retrieve scoped proof for an investigation, but it is not yet an AI agent and does not yet perform root-cause investigation automatically.

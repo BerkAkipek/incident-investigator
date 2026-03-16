@@ -27,12 +27,15 @@ CREATE TABLE IF NOT EXISTS events (
     CONSTRAINT type_check
         CHECK (type IN (
             'app_log',
+            'alert',
+            'metric',
             'deployment',
+            'build',
             'test',
             'infra',
-            'alert',
             'pod_restart',
-            'build',
+            'anomaly',
+            'change',
             'unknown'
         )),
 
